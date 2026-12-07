@@ -1,0 +1,22 @@
+﻿{
+  "name": "wfh-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WFH Attendance & Employee Monitoring Backend (NestJS Microservices + MySQL + TypeORM)",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "dev:employee": "npm run start:dev --workspace=apps/employee-service",
+    "dev:attendance": "npm run start:dev --workspace=apps/attendance-service",
+    "dev:gateway": "npm run start:dev --workspace=apps/api-gateway",
+    "dev": "concurrently -n EMP,ATT,GW -c blue,green,magenta \"npm run dev:employee\" \"npm run dev:attendance\" \"npm run dev:gateway\"",
+    "build": "npm run build --workspace=apps/employee-service && npm run build --workspace=apps/attendance-service && npm run build --workspace=apps/api-gateway",
+    "test": "npm run test --workspace=apps/employee-service && npm run test --workspace=apps/attendance-service && npm run test --workspace=apps/api-gateway"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
