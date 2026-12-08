@@ -177,7 +177,7 @@ describe('EmployeeService', () => {
     });
 
     expect(created.temporaryPassword).toBeDefined();
-    expect(created.temporaryPassword!.length).toBe(12);
+    expect(created.temporaryPassword!).toHaveLength(12);
     expect(mockRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({
         mustChangePassword: true,
@@ -210,6 +210,33 @@ describe('EmployeeService', () => {
     expect(updated.mustChangePassword).toBe(false);
     expect(updated.tokenVersion).toBe(2);
     expect((updated as any).passwordHash).toBeUndefined();
+  });
+
+  it('rejects weak new passwords missing uppercase, number, or punctuation', async () => {
+    const passwordHash = await bcrypt.hash('TempPass123!', 10);
+    const qb = {
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockResolvedValue({
+        id: 'emp-3',
+        email: 'raka@dexagroup.com',
+        passwordHash,
+        isActive: true,
+        mustChangePassword: true,
+        tokenVersion: 1,
+      }),
+    };
+    mockRepo.createQueryBuilder.mockReturnValue(qb);
+
+    for (const weak of ['alllowercase1!', 'NO_NUMBERS_HERE!', 'NoPunctuation123']) {
+      await expect(
+        service.changePassword({
+          id: 'emp-3',
+          currentPassword: 'TempPass123!',
+          newPassword: weak,
+        }),
+      ).rejects.toThrow(RpcException);
+    }
   });
 
   it('auto-generates company email from first name and avoids collisions', async () => {

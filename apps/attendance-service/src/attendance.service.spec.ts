@@ -64,11 +64,12 @@ describe('AttendanceService', () => {
     ).rejects.toThrow(RpcException);
   });
 
-  it('transitions CLOCKED_IN record to COMPLETED on clock-out', async () => {
+  it('transitions CLOCKED_IN record to COMPLETED on clock-out after 4 hours', async () => {
     mockRepo.findOne.mockResolvedValue({
       id: 'att-uuid-1',
       employeeId: 'emp-1',
       status: AttendanceStatus.CLOCKED_IN,
+      clockInAt: new Date(Date.now() - 4 * 60 * 60 * 1000 - 60_000),
       clockOutAt: null,
       clockOutPhotoUrl: null,
     });
@@ -82,6 +83,24 @@ describe('AttendanceService', () => {
     expect(result.status).toBe(AttendanceStatus.COMPLETED);
     expect(result.clockOutPhotoUrl).toBe('/uploads/attendance/out.jpg');
     expect(result.clockOutAt).toBeInstanceOf(Date);
+  });
+
+  it('rejects clock-out before 4 hours have elapsed since clock-in', async () => {
+    mockRepo.findOne.mockResolvedValue({
+      id: 'att-uuid-1',
+      employeeId: 'emp-1',
+      status: AttendanceStatus.CLOCKED_IN,
+      clockInAt: new Date(Date.now() - 3 * 60 * 60 * 1000),
+      clockOutAt: null,
+      clockOutPhotoUrl: null,
+    });
+
+    await expect(
+      service.clockOut({
+        employeeId: 'emp-1',
+        photoUrl: '/uploads/attendance/out.jpg',
+      }),
+    ).rejects.toThrow(RpcException);
   });
 
   it('computes attendanceDate in Asia/Jakarta (WIB) across UTC midnight', async () => {

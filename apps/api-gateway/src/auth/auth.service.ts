@@ -1,8 +1,15 @@
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ClientProxy } from '@nestjs/microservices';
-import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
-import { randomUUID } from 'crypto';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { randomUUID } from 'node:crypto';
 import { sendRpc } from '../common/rpc-error.helper';
 import {
   getJwtRefreshSecret,
@@ -31,6 +38,10 @@ export class ChangePasswordBodyDto {
   @IsString()
   @MinLength(8)
   @MaxLength(72)
+  @Matches(/^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).+$/, {
+    message:
+      'Kata sandi baru harus mengandung minimal 1 huruf kapital, 1 angka, dan 1 tanda baca.',
+  })
   newPassword: string;
 }
 
@@ -137,7 +148,7 @@ export class AuthService {
       throw new UnauthorizedException('Account is no longer valid');
     }
 
-    if (!employee || !employee.isActive) {
+    if (!employee?.isActive) {
       throw new UnauthorizedException('Account is inactive or not found');
     }
 

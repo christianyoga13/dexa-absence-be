@@ -2,7 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { randomInt } from 'crypto';
+import { randomInt } from 'node:crypto';
 import { Brackets, Repository } from 'typeorm';
 import {
   ChangePasswordDto,
@@ -38,7 +38,7 @@ function generateTemporaryPassword(length = 12): string {
 }
 
 // Valid bcrypt hash used to equalize timing when email is not found
-const DUMMY_PASSWORD_HASH =
+const DUMMY_BCRYPT_DIGEST =
   '$2a$10$CwTycUXWue0Thq9StjUM0uJ8u1q7aH1e3o4yS3wV0c2r7xK1y2Z3a';
 
 @Injectable()
@@ -56,7 +56,7 @@ export class EmployeeService {
       .where('LOWER(emp.email) = :email', { email })
       .getOne();
 
-    const hashToCompare = employee?.passwordHash ?? DUMMY_PASSWORD_HASH;
+    const hashToCompare = employee?.passwordHash ?? DUMMY_BCRYPT_DIGEST;
     const isMatch = await bcrypt.compare(dto.password, hashToCompare);
 
     if (!employee || !isMatch || !employee.isActive) {
@@ -234,7 +234,7 @@ export class EmployeeService {
       .where('emp.id = :id', { id: dto.id })
       .getOne();
 
-    if (!employee || !employee.isActive) {
+    if (!employee?.isActive) {
       throw new RpcException({
         statusCode: HttpStatus.UNAUTHORIZED,
         message: 'Account is inactive or not found',
@@ -259,6 +259,18 @@ export class EmployeeService {
       });
     }
 
+    if (
+      !/[A-Z]/.test(dto.newPassword) ||
+      !/\d/.test(dto.newPassword) ||
+      !/[^A-Za-z0-9\s]/.test(dto.newPassword)
+    ) {
+      throw new RpcException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        message:
+          'New password must contain at least 1 uppercase letter, 1 number, and 1 punctuation mark',
+      });
+    }
+
     employee.passwordHash = await bcrypt.hash(dto.newPassword, 10);
     employee.mustChangePassword = false;
     employee.tokenVersion = (employee.tokenVersion ?? 1) + 1;
@@ -268,35 +280,43 @@ export class EmployeeService {
     return sanitized;
   }
 
-  async update(dto: UpdateEmployeeDto): Promise<Employee> {
-    const employee = await this.findOne(dto.id);
-
-    if (dto.email && dto.email.trim().toLowerCase() !== employee.email) {
-      const emailTaken = await this.employeeRepo.findOne({
-        where: { email: dto.email.trim().toLowerCase() },
-      });
-      if (emailTaken && emailTaken.id !== employee.id) {
-        throw new RpcException({
-          statusCode: HttpStatus.CONFLICT,
-          message: 'Email is already registered to another employee',
-        });
-      }
-      employee.email = dto.email.trim().toLowerCase();
+  private async ensureUniqueEmail(email: string, employee: Employee): Promise<void> {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail === employee.email) {
+      return;
     }
 
-    if (dto.employeeCode && dto.employeeCode.trim().toUpperCase() !== employee.employeeCode) {
-      const codeTaken = await this.employeeRepo.findOne({
-        where: { employeeCode: dto.employeeCode.trim().toUpperCase() },
+    const emailTaken = await this.employeeRepo.findOne({
+      where: { email: normalizedEmail },
+    });
+    if (emailTaken && emailTaken.id !== employee.id) {
+      throw new RpcException({
+        statusCode: HttpStatus.CONFLICT,
+        message: 'Email is already registered to another employee',
       });
-      if (codeTaken && codeTaken.id !== employee.id) {
-        throw new RpcException({
-          statusCode: HttpStatus.CONFLICT,
-          message: 'Employee code is already registered to another employee',
-        });
-      }
-      employee.employeeCode = dto.employeeCode.trim().toUpperCase();
+    }
+    employee.email = normalizedEmail;
+  }
+
+  private async ensureUniqueEmployeeCode(code: string, employee: Employee): Promise<void> {
+    const normalizedCode = code.trim().toUpperCase();
+    if (normalizedCode === employee.employeeCode) {
+      return;
     }
 
+    const codeTaken = await this.employeeRepo.findOne({
+      where: { employeeCode: normalizedCode },
+    });
+    if (codeTaken && codeTaken.id !== employee.id) {
+      throw new RpcException({
+        statusCode: HttpStatus.CONFLICT,
+        message: 'Employee code is already registered to another employee',
+      });
+    }
+    employee.employeeCode = normalizedCode;
+  }
+
+  private applyProfileUpdates(employee: Employee, dto: UpdateEmployeeDto): boolean {
     let shouldBumpTokenVersion = false;
 
     if (dto.fullName !== undefined) employee.fullName = dto.fullName.trim();
@@ -313,6 +333,22 @@ export class EmployeeService {
       }
       employee.isActive = dto.isActive;
     }
+
+    return shouldBumpTokenVersion;
+  }
+
+  async update(dto: UpdateEmployeeDto): Promise<Employee> {
+    const employee = await this.findOne(dto.id);
+
+    if (dto.email) {
+      await this.ensureUniqueEmail(dto.email, employee);
+    }
+    if (dto.employeeCode) {
+      await this.ensureUniqueEmployeeCode(dto.employeeCode, employee);
+    }
+
+    let shouldBumpTokenVersion = this.applyProfileUpdates(employee, dto);
+
     if (dto.password?.trim()) {
       employee.passwordHash = await bcrypt.hash(dto.password.trim(), 10);
       shouldBumpTokenVersion = true;

@@ -95,6 +95,15 @@ export class AttendanceService {
       });
     }
 
+    const minClockOutDelayMs = 4 * 60 * 60 * 1000;
+    const elapsedMs = now.getTime() - new Date(record.clockInAt).getTime();
+    if (elapsedMs < minClockOutDelayMs) {
+      throw new RpcException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        message: 'Absen pulang hanya dapat dilakukan minimal 4 jam setelah absen masuk.',
+      });
+    }
+
     record.clockOutAt = now;
     record.clockOutPhotoUrl = dto.photoUrl;
     record.clockOutNotes = dto.notes?.trim() || null;
